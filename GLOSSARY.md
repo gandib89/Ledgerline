@@ -61,3 +61,13 @@ _Avoid_: Ageing, outstanding report
 **Control Account**:
 A ledger account whose balance is the sum of one party sub-ledger: Accounts Receivable for Customers, Accounts Payable for Suppliers.
 _Avoid_: Summary account
+
+## Bank reconciliation
+
+**Match Suggestion**:
+A ledger movement the matching engine proposes for a bank statement line, shown with a confidence score and waiting for a person to confirm or reject it. A line carrying one has status `suggested`.
+_Avoid_: Suggested match (as a status), auto-match (that is a confirmed match the engine made itself)
+
+**Category Suggestion**:
+An expense account proposed by a fixed keyword ruleset for an unmatched bank debit (money out), used to prefill the account when a person creates an entry from that line. It never posts anything and never changes the line's status.
+_Avoid_: Auto-categorisation, AI categorisation, Match Suggestion

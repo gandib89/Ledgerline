@@ -1,0 +1,36 @@
+[
+  {
+    "id": "backend-category-suggestions",
+    "title": "Category Suggestions on GET /statements/:id/lines",
+    "description": "Spec: docs/specs/category-suggestions/spec.md (sections 'The ruleset', 'Which lines get a suggestion', 'API contract'). Feature file: docs/specs/category-suggestions/feature-file.md ('API view').\n\nAdd the fixed keyword ruleset to the banking backend and return a `suggestedAccount` field ({ id, code, name } or null) on every line from GET /api/v1/statements/:id/lines. Only UNMATCHED lines with debit > 0 get a suggestion. It is resolved to the requesting organization's active EXPENSE account with the rule's code, or null. Matching ignores case, uses whole words, treats whitespace runs as one space, and the first rule in order wins. Worked out when the lines are read: no migration, no status change, one account query per request. Add the property to the statement line schema in the OpenAPI document. Do not change any other endpoint, any frontend file, or anything under .claude/skills/.\n\nTest seam: GET /api/v1/statements/:id/lines through supertest, following backend/src/routes/banking.test.js. Run backend tests only through `node .claude/skills/verify-ledgerline/backend-tests.mjs [file]`, which uses the separate ledgerline_test database. Plain `npm test` would truncate the dev database.",
+    "acceptanceCriteria": [
+      "GET /api/v1/statements/:id/lines returns suggestedAccount on every line, either { id, code, name } or null, with every existing field unchanged",
+      "Each of the four rules gives its account (5500, 5200, 5300, 5400) for an unmatched debit containing one of its keywords, ignoring case",
+      "Whole-word matching: 'CURRENT ACCOUNT TRANSFER' gives null, and 'SERVICE   CHARGE' (several spaces) gives 5500",
+      "Rule order: 'SALARY ADVANCE FEE' gives 5500 Bank Charges",
+      "Credits (money in) and lines that are not UNMATCHED (suggested, matched, ignored, reconciled) give null",
+      "A rule whose account code is missing, inactive or not EXPENSE in the organization gives null",
+      "The suggested account id belongs to the requesting organization (covered by a test with two organizations)",
+      "The OpenAPI document describes suggestedAccount as a nullable object with id, code and name, and backend/src/openapi.test.js passes",
+      "The API behaves as the 'API view' section of docs/specs/category-suggestions/feature-file.md describes",
+      "`npm run lint` in backend/ and `node .claude/skills/verify-ledgerline/backend-tests.mjs` both pass"
+    ],
+    "dependsOn": []
+  },
+  {
+    "id": "frontend-prefill-suggested-account",
+    "title": "Banking page prefills Other account from the Category Suggestion",
+    "description": "Spec: docs/specs/category-suggestions/spec.md (sections 'API contract' and 'Banking page'). Feature: Statement line resolution (changed), described in docs/specs/category-suggestions/feature-file.md. Its shared verification file is .claude/skills/verify-ledgerline/features/statement-line-resolution.md.\n\nBuild against the API contract only: each statement line from GET /api/v1/statements/:id/lines carries `suggestedAccount` ({ id, code, name } or null). The backend ticket runs in parallel, so do not change backend files. Add suggestedAccount to the MSW demo statement lines in frontend/src/mocks/handlers.js (at least one suggested unmatched debit and one null) so the page and tests work without the backend.\n\nOn the Banking page, an unmatched line's `Other account for <description>` select starts on suggestedAccount.id until the user changes it. After that, the user's choice wins, including 'Select account'. While the select shows the suggested account, the line shows `Suggested by rule: <code> - <name>`. Create entry posts the selected accountId, unchanged from today. Lines with null show no hint and start on 'Select account'.\n\nTest seam: BankingPage rendered with MSW, following frontend/src/pages/day5-banking.test.jsx.",
+    "acceptanceCriteria": [
+      "An unmatched line with suggestedAccount shows the suggested account selected in 'Other account for <description>' and the text 'Suggested by rule: <code> - <name>' on that line",
+      "Choosing Create entry without touching the select posts accountId equal to suggestedAccount.id",
+      "Changing the select to another account or to 'Select account' removes the hint, and the user's choice is what Create entry posts (Create entry is disabled for 'Select account')",
+      "A line with suggestedAccount null starts on 'Select account' and shows no hint, as before",
+      "The MSW demo statement lines include suggestedAccount, with at least one suggested unmatched debit and one null",
+      "The feature behaves as the feature file describes (docs/specs/category-suggestions/feature-file.md, 'Statement line resolution (changed)')",
+      "Write the real driving steps and observable results into the feature's shared file in the verification skill (.claude/skills/verify-ledgerline/features/statement-line-resolution.md), and remove steps for behaviour this spec replaces (an unmatched keyword line no longer starts on 'Select account')",
+      "`npm run lint`, `npm run test` and `npm run build` in frontend/ all pass"
+    ],
+    "dependsOn": []
+  }
+]
