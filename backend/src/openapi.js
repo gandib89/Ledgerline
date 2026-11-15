@@ -328,7 +328,7 @@ registry.registerPath({
 
 // ---- banking / reconciliation ----------------------------------------------------
 const bankAccount = z.object({ id: uuid(), accountId: uuid(), bankName: z.string(), accountNoMasked: z.string() });
-const statementLine = z.object({ id: uuid(), txnDate: dateStr(), description: z.string(), debit: money(), credit: money(), status: z.enum(['unmatched', 'suggested', 'matched', 'ignored', 'reconciled']), matchConfidence: z.string().nullable(), matchedBy: z.string().nullable() });
+const statementLine = z.object({ id: uuid(), txnDate: dateStr(), description: z.string(), debit: money(), credit: money(), status: z.enum(['unmatched', 'suggested', 'matched', 'ignored', 'reconciled']), matchConfidence: z.string().nullable(), matchedBy: z.string().nullable(), suggestedAccount: z.object({ id: uuid(), code: z.string(), name: z.string() }).nullable() });
 const importResult = z.object({ statement: z.object({ id: uuid() }), imported: z.number(), autoMatched: z.number(), suggested: z.number(), unmatched: z.number() });
 const reconciliation = z.object({ id: uuid(), bookBalance: money(), bankBalance: money(), difference: money(), status: z.enum(['in_progress', 'completed']) });
 

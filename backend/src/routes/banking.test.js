@@ -379,3 +379,99 @@ describe('RECON-8: reversing a matched entry returns its line to unmatched', () 
     expect(stillReconciled.status).toBe('RECONCILED');
   });
 });
+
+describe('Category Suggestions on GET /statements/:id/lines', () => {
+  async function ensureExpense(org, code, name) {
+    return prisma.account.upsert({
+      where: { organizationId_code: { organizationId: org, code } },
+      update: {},
+      create: { organizationId: org, code, name, type: 'EXPENSE' },
+    });
+  }
+
+  async function importAndRead(rows, fileName) {
+    const { bankAccountId } = await makeBankAccount();
+    const imp = await importCsv(bankAccountId, fileName, rows);
+    expect(imp.status).toBe(200);
+    const res = await request(app).get(`/api/v1/statements/${imp.body.statement.id}/lines`).set(owner.headers);
+    expect(res.status).toBe(200);
+    return Object.fromEntries(res.body.lines.map((l) => [l.description, l]));
+  }
+
+  const row = (description, debit, credit) => ({
+    date: '2026-02-01', description, reference: '', debit, credit, balance: '1000.00',
+  });
+
+  it('suggests the rule account, whole-word, case-insensitive, first rule wins, debits only', async () => {
+    const accts = {};
+    for (const [code, name] of [['5200', 'Salaries & Wages'], ['5300', 'Rent Expense'], ['5400', 'Utilities']]) {
+      accts[code] = await ensureExpense(owner.orgId, code, name);
+    }
+    const bank = await prisma.account.findFirst({ where: { organizationId: owner.orgId, code: '5500' } });
+
+    const byDesc = await importAndRead([
+      row('NABIL SERVICE   CHARGE', '250.00', ''),
+      row('STAFF salary KARTIK', '120000.00', ''),
+      row('Office rent falgun', '45000.00', ''),
+      row('NEA ELECTRICITY BILL', '3200.00', ''),
+      row('CURRENT ACCOUNT TRANSFER', '10000.00', ''),
+      row('RENT DEPOSIT REFUND', '', '20000.00'),
+      row('SALARY ADVANCE FEE', '500.00', ''),
+    ], 'cat-rules.csv');
+
+    expect(byDesc['NABIL SERVICE   CHARGE'].suggestedAccount).toEqual({ id: bank.id, code: '5500', name: 'Bank Charges' });
+    expect(byDesc['STAFF salary KARTIK'].suggestedAccount).toEqual({ id: accts['5200'].id, code: '5200', name: 'Salaries & Wages' });
+    expect(byDesc['Office rent falgun'].suggestedAccount).toEqual({ id: accts['5300'].id, code: '5300', name: 'Rent Expense' });
+    expect(byDesc['NEA ELECTRICITY BILL'].suggestedAccount).toEqual({ id: accts['5400'].id, code: '5400', name: 'Utilities' });
+    expect(byDesc['CURRENT ACCOUNT TRANSFER'].suggestedAccount).toBeNull();
+    expect(byDesc['RENT DEPOSIT REFUND'].suggestedAccount).toBeNull();
+    expect(byDesc['SALARY ADVANCE FEE'].suggestedAccount.code).toBe('5500');
+  });
+
+  it('gives null once the line is matched', async () => {
+    const rent = await ensureExpense(owner.orgId, '5300', 'Rent Expense');
+    const { bankAccountId } = await makeBankAccount();
+    const imp = await importCsv(bankAccountId, 'cat-matched.csv', [row('MATCHED RENT', '700.00', '')]);
+    const statementId = imp.body.statement.id;
+    const before = await request(app).get(`/api/v1/statements/${statementId}/lines`).set(owner.headers);
+    const line = before.body.lines[0];
+    expect(line.suggestedAccount.code).toBe('5300');
+
+    const created = await request(app).post(`/api/v1/lines/${line.id}/create-entry`).set(owner.headers).send({ accountId: rent.id });
+    expect(created.status).toBeLessThan(300);
+
+    const after = await request(app).get(`/api/v1/statements/${statementId}/lines`).set(owner.headers);
+    expect(after.body.lines[0].status).toBe('matched');
+    expect(after.body.lines[0].suggestedAccount).toBeNull();
+  });
+
+  it('gives null when the rule account is inactive, not EXPENSE, or missing', async () => {
+    const rent = await ensureExpense(owner.orgId, '5300', 'Rent Expense');
+    const util = await ensureExpense(owner.orgId, '5400', 'Utilities');
+    await prisma.account.update({ where: { id: rent.id }, data: { isActive: false } });
+    await prisma.account.update({ where: { id: util.id }, data: { type: 'ASSET' } });
+    try {
+      const byDesc = await importAndRead([
+        row('OFFICE RENT', '100.00', ''),
+        row('WATER BILL', '200.00', ''),
+        row('PAYROLL RUN', '300.00', ''),
+      ], 'cat-unavailable.csv');
+      expect(byDesc['OFFICE RENT'].suggestedAccount).toBeNull();
+      expect(byDesc['WATER BILL'].suggestedAccount).toBeNull();
+      // 5200 exists and is active, so unrelated rules still work.
+      expect(byDesc['PAYROLL RUN'].suggestedAccount.code).toBe('5200');
+    } finally {
+      await prisma.account.update({ where: { id: rent.id }, data: { isActive: true } });
+      await prisma.account.update({ where: { id: util.id }, data: { type: 'EXPENSE' } });
+    }
+  });
+
+  it('never returns another organization’s account', async () => {
+    const other = await makeUserWithOrg(app, 'other@banking.test', 'Other Co');
+    const otherRent = await ensureExpense(other.orgId, '5300', 'Rent Expense');
+    const ownerRent = await ensureExpense(owner.orgId, '5300', 'Rent Expense');
+    const byDesc = await importAndRead([row('RENT TENANT', '100.00', '')], 'cat-tenant.csv');
+    expect(byDesc['RENT TENANT'].suggestedAccount.id).toBe(ownerRent.id);
+    expect(byDesc['RENT TENANT'].suggestedAccount.id).not.toBe(otherRent.id);
+  });
+});

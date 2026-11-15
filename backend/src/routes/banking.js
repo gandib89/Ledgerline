@@ -10,6 +10,7 @@ import { runIdempotent } from '../lib/idempotency/run-idempotent.js';
 import { importStatement } from '../lib/banking/statement-import-service.js';
 import { csvImportLimiter } from '../lib/rate-limit.js';
 import { fileSha256 } from '../lib/banking/csv.js';
+import { suggestAccount } from '../lib/banking/category-suggestion.js';
 import { rejectSuggestedLine } from '../lib/banking/reject-suggestion.js';
 import {
   manualMatchLine, createEntryFromLine, ignoreLine, createReconciliation, completeReconciliation,
@@ -238,7 +239,14 @@ router.get('/statements/:id/lines', authorize('report.view'), async (req, res, n
     if (!statement) throw notFound('Statement not found');
 
     const lines = await prisma.bankStatementLine.findMany({ where: { statementId: id }, orderBy: { txnDate: 'asc' } });
-    res.json(serializeStatement(statement, lines));
+    const accounts = await prisma.account.findMany({
+      where: { organizationId: req.organizationId, type: 'EXPENSE', isActive: true },
+      select: { id: true, code: true, name: true },
+    });
+    const byCode = new Map(accounts.map((a) => [a.code, a]));
+    const body = serializeStatement(statement, lines);
+    body.lines = body.lines.map((l, i) => ({ ...l, suggestedAccount: suggestAccount(lines[i], byCode) }));
+    res.json(body);
   } catch (err) {
     next(err);
   }
