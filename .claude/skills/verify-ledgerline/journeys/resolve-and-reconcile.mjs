@@ -79,15 +79,12 @@ export default async function ({ page, h }) {
   const rent = card(page, 'OFFICE RENT KARTIK');
   await rent.getByRole('button', { name: 'Reject suggestion' }).click();
   await rent.getByText('Needs resolution').waitFor();
-  const rentSel = await rent.getByLabel('Other account for OFFICE RENT KARTIK').locator('option:checked').textContent();
-  const rentHint = await rent.getByText(/Suggested by rule/).count();
-  h.note(`OBSERVED after rejecting rent debit (no reload): select "${rentSel}", hint count ${rentHint}`);
+  // No reload: the page re-reads the lines after the action, restoring the Category Suggestion.
+  await rent.getByText('Suggested by rule: 5300 - Rent Expense').waitFor();
+  assert.equal(await rent.getByLabel('Other account for OFFICE RENT KARTIK').locator('option:checked').textContent(), '5300 - Rent Expense');
+  assert.equal(await cheque.getByLabel('Other account for CHEQUE DEPOSIT').locator('option:checked').textContent(), 'Select account');
+  h.note('after rejecting rent debit (no reload): select "5300 - Rent Expense" with hint; cheque credit on "Select account"');
   await h.shot('after-reject');
-  await page.reload();
-  await page.getByText('OFFICE RENT KARTIK').first().waitFor();
-  const rentSel2 = await rent.getByLabel('Other account for OFFICE RENT KARTIK').locator('option:checked').textContent();
-  h.note(`OBSERVED after reload: rent select "${rentSel2}", hint count ${await rent.getByText(/Suggested by rule/).count()}`);
-  await h.shot('after-reject-reload');
 
   const match = async (desc, key) => {
     const c = card(page, desc);

@@ -54,7 +54,7 @@ describe('Day 5 banking workflow', () => {
       http.get('/api/v1/bank-accounts', () => HttpResponse.json([{ id: 'bank-1', accountId: 'cash-1', bankName: 'Nabil Bank', accountNoMasked: '****9231', openingBalance: '250000.00', isActive: true }])),
       http.get('/api/v1/accounts', () => HttpResponse.json([{ id: 'expense-1', code: '5100', name: 'Bank Charges', type: 'EXPENSE', isActive: true }])),
       http.post('/api/v1/bank-accounts/bank-1/statements', () => HttpResponse.json({ statement: { id: 'statement-1', bankAccountId: 'bank-1', fileName: 'statement.csv', periodStart: '2025-08-20', periodEnd: '2025-08-20', openingBalance: '310000.00', closingBalance: '305500.00', lineCount: 1 }, imported: 1, autoMatched: 0, suggested: 1, unmatched: 0 })),
-      http.get('/api/v1/statements/statement-1/lines', () => HttpResponse.json({ id: 'statement-1', bankAccountId: 'bank-1', fileName: 'statement.csv', periodStart: '2025-08-20', periodEnd: '2025-08-20', openingBalance: '310000.00', closingBalance: '305500.00', lineCount: 1, lines: [suggestedLine] })),
+      http.get('/api/v1/statements/statement-1/lines', () => HttpResponse.json({ id: 'statement-1', bankAccountId: 'bank-1', fileName: 'statement.csv', periodStart: '2025-08-20', periodEnd: '2025-08-20', openingBalance: '310000.00', closingBalance: '305500.00', lineCount: 1, lines: [rejected ? { ...suggestedLine, status: 'unmatched', matchedJournalLineId: null, matchConfidence: null } : suggestedLine] })),
       http.get('/api/v1/journal-entries', () => HttpResponse.json([])),
       http.get('/api/v1/reports/bank-reconciliation', () => HttpResponse.json({ asOf: '2025-08-20', bankAccountId: 'bank-1', statementId: 'statement-1', bankBalance: '305500.00', bookBalance: '305500.00', difference: '0.00', integrity: { balanced: true }, counts: { autoMatched: 0, manualMatched: 0, suggested: rejected ? 0 : 1, unmatched: rejected ? 1 : 0, ignored: 0, matched: 0, total: 1 } })),
       http.post('/api/v1/lines/line-2/reject', () => { rejected = true; return HttpResponse.json({ ...suggestedLine, status: 'unmatched', matchedJournalLineId: null, matchConfidence: null }); }),
@@ -127,9 +127,11 @@ describe('Day 5 banking workflow', () => {
     function line(id, description, suggestedAccount) {
       return { id, statementId: 'statement-1', txnDate: '2025-08-20', description, reference: '', debit: '45000.00', credit: '0.00', runningBalance: '1.00', status: 'unmatched', matchedJournalLineId: null, matchConfidence: null, matchedBy: null, ignoreReason: null, suggestedAccount };
     }
-    async function renderWithLines() {
+    // `overrides` come first, so they win over the defaults below.
+    async function renderWithLines(...overrides) {
       posts.length = 0;
       server.use(
+        ...overrides,
         http.get('/api/v1/bank-accounts', () => HttpResponse.json([{ id: 'bank-1', accountId: 'cash-1', bankName: 'Nabil Bank', accountNoMasked: '****9231', openingBalance: '0.00', isActive: true }])),
         http.get('/api/v1/bank-accounts/:id/statements', () => HttpResponse.json([{ id: 'statement-1' }])),
         http.get('/api/v1/accounts', () => HttpResponse.json([
@@ -170,6 +172,22 @@ describe('Day 5 banking workflow', () => {
       expect(within(card).getByLabelText('Other account for OFFICE RENT FALGUN')).toHaveValue('');
       expect(within(card).queryByText(/Suggested by rule/)).not.toBeInTheDocument();
       expect(within(card).getByRole('button', { name: 'Create entry' })).toBeDisabled();
+    });
+
+    it('shows the suggestion after a Match Suggestion on that line is rejected', async () => {
+      const user = userEvent.setup();
+      let rejected = false;
+      // The reject response, like every line action's, carries no suggestedAccount;
+      // only the statement lines read does.
+      const asMutationResponse = line('line-1', 'OFFICE RENT FALGUN', null);
+      delete asMutationResponse.suggestedAccount;
+      const card = await renderWithLines(
+        http.get('/api/v1/statements/statement-1/lines', () => HttpResponse.json({ id: 'statement-1', bankAccountId: 'bank-1', fileName: 's.csv', periodStart: '2025-08-20', periodEnd: '2025-08-20', openingBalance: '0.00', closingBalance: '0.00', lineCount: 1, lines: [rejected ? line('line-1', 'OFFICE RENT FALGUN', rent) : { ...line('line-1', 'OFFICE RENT FALGUN', null), status: 'suggested', matchedJournalLineId: 'jl-9', matchConfidence: '0.800' }] })),
+        http.post('/api/v1/lines/line-1/reject', () => { rejected = true; return HttpResponse.json(asMutationResponse); }),
+      );
+      await user.click(within(card).getByRole('button', { name: 'Reject suggestion' }));
+      expect(await within(card).findByText('Suggested by rule: 5300 - Rent Expense')).toBeInTheDocument();
+      expect(within(card).getByLabelText('Other account for OFFICE RENT FALGUN')).toHaveValue('expense-rent');
     });
 
     it('shows no hint and no selection when there is no suggestion', async () => {

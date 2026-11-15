@@ -97,6 +97,9 @@ export function BankingPage() {
       const updated = data.statementLine ?? data;
       queryClient.setQueryData(['bank-statement', activeOrganizationId, statementId], (current) => current ? { ...current, lines: current.lines.map((line) => line.id === updated.id ? updated : line) } : current);
       await Promise.all([
+        // Line action responses carry no suggestedAccount; the refetch restores
+        // the Category Suggestion (e.g. on a debit whose Match Suggestion was rejected).
+        queryClient.invalidateQueries({ queryKey: ['bank-statement'] }),
         queryClient.invalidateQueries({ queryKey: ['bank-reconciliation'] }),
         queryClient.invalidateQueries({ queryKey: ['bank-ledger-movements'] }),
         queryClient.invalidateQueries({ queryKey: ['journal-entries'] }),

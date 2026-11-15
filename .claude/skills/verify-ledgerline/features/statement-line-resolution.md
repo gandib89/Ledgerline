@@ -44,7 +44,7 @@ Preconditions:
 
 ### B. Match Suggestions, Match selected, Ignore, Reconcile (journal entries first)
 
-Ready-made journey: `journeys/resolve-and-reconcile.mjs`. It drives every step below and logs the rent line's select and hint after the reject, before and after a reload.
+Ready-made journey: `journeys/resolve-and-reconcile.mjs`. It drives every step below and asserts the rent line's Category Suggestion after the reject, before any reload.
 
 Preconditions:
 
@@ -73,7 +73,7 @@ Date,Description,Reference,Debit,Credit,Balance
   - `NABIL SERVICE CHARGE` starts on `5500 - Bank Charges`.
 - **Create entry.** On `NABIL SERVICE CHARGE`, choose `Create entry`. It shows `Matched` and `100% confidence`. The footer now reads `Book NPR 20,500.00`, `Difference NPR 0.00`, `Unresolved 5`.
 - **Confirm.** On `CASH DEPOSIT COUNTER`, choose `Confirm match`. It shows `Matched` and `100% confidence`.
-- **Reject.** On `CHEQUE DEPOSIT` and on `OFFICE RENT KARTIK`, choose `Reject suggestion`. Each card goes back to `Needs resolution` with the resolution panel.
+- **Reject.** On `CHEQUE DEPOSIT` and on `OFFICE RENT KARTIK`, choose `Reject suggestion`. Each card goes back to `Needs resolution` with the resolution panel. Without a reload, `OFFICE RENT KARTIK` (a keyword debit) now starts on `5300 - Rent Expense` with `Suggested by rule: 5300 - Rent Expense`. `CHEQUE DEPOSIT` (a credit) reads `Select account`.
 - **Match selected.** On each rejected line, and on `ATM WITHDRAWAL`, select its voucher in `Ledger movement for <description>`, then choose `Match selected`. The options read `JE-<year>-<seq> - <date>`: voucher 2 for the cheque, voucher 5 for the rent, voucher 3 for the ATM line. Each card shows `Matched`.
 - **Ignore.** On `OWN ACCOUNT TRANSFER`, fill `Ignore reason for OWN ACCOUNT TRANSFER` with `Internal transfer to NIC Asia`, then choose `Ignore line`. The card shows `Ignored` and the reason. The footer reads `Difference NPR 0.00` and `Unresolved 0`, and `Prepare reconciliation` is enabled.
 - **Reconcile.** Choose `Prepare reconciliation`. The button becomes `Complete reconciliation`, which is enabled. Choose it. The toast `Reconciliation completed` appears and the button reads `Completed`. After a reload, the five matched cards show `Reconciled`.
@@ -83,7 +83,7 @@ Date,Description,Reference,Debit,Credit,Balance
 
 - Matching runs only at import. Journal entries posted after an import never produce Match Suggestions for it.
 - A manual journal voucher has no document number or party, so its best score is 80% (same day). It is always a Match Suggestion, never auto-matched.
-- After `Reject suggestion` (or any other action on a line), the card is redrawn from the action's response, which carries no `suggestedAccount`. A keyword debit therefore shows `Select account` and no hint until the page reloads. After a reload the Category Suggestion appears.
+- After any line action the page re-reads the statement lines. For a moment the card shows the action's response, which has no `suggestedAccount`, so wait for the hint rather than reading the select immediately.
 - Once the user changes the `Other account` select (even back to `Select account`), the suggestion does not return for that line until the page reloads or remounts.
 - The `Ledger movement` dropdown lists every bank journal line from the newest 20 entries, without filtering. That includes lines already matched. Picking one of those shows the toast `Could not update statement line`.
 - `Other account` lists every active account except the bank's own ledger account, not only expenses.

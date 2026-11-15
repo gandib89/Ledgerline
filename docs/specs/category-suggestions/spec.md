@@ -70,6 +70,7 @@ Ledgerline proposes a **Category Suggestion** for every unmatched bank debit who
 - In an unmatched line's resolution panel, the `Other account for <description>` select starts on `suggestedAccount.id` when the line has a suggestion and the user hasn't picked anything for that line yet. Once the user changes the select, their choice wins, including going back to "Select account".
 - When the select is showing the suggested account, the text `Suggested by rule: <code> - <name>` (for example `Suggested by rule: 5300 - Rent Expense`) appears inside that line's resolution panel. It disappears when the user picks a different value. Lines with no suggestion show no such text.
 - "Create entry" is enabled as soon as the select has a value, so a suggested line can be resolved with that one click. Its request body is the same as today.
+- After any line action (confirm, reject, match, create entry, ignore), the page re-reads the statement lines, because the action responses carry no `suggestedAccount`. A keyword debit whose Match Suggestion was just rejected therefore shows its Category Suggestion straight away, without a reload. (Added after the full check found the hint missing until reload.)
 - The MSW demo handlers include `suggestedAccount` on demo statement lines, so the page and its tests run against the contract without the backend.
 
 ### Terms
