@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../components/ToastProvider.jsx';
 import { resetApiClient, setActiveOrganization } from '../lib/api-client.js';
 import { server } from '../mocks/server.js';
@@ -119,5 +119,65 @@ describe('Day 5 banking workflow', () => {
     expect(ledgerTab).toHaveAttribute('aria-controls', 'ledger-movements-panel');
     expect(screen.getByRole('tabpanel', { name: 'Ledger movements' })).toHaveAttribute('data-mobile-active', 'true');
     expect(screen.getByRole('tabpanel', { name: 'Statement lines' })).toHaveAttribute('data-mobile-active', 'false');
+  });
+
+  describe('Category Suggestion', () => {
+    const rent = { id: 'expense-rent', code: '5300', name: 'Rent Expense' };
+    const posts = [];
+    function line(id, description, suggestedAccount) {
+      return { id, statementId: 'statement-1', txnDate: '2025-08-20', description, reference: '', debit: '45000.00', credit: '0.00', runningBalance: '1.00', status: 'unmatched', matchedJournalLineId: null, matchConfidence: null, matchedBy: null, ignoreReason: null, suggestedAccount };
+    }
+    async function renderWithLines() {
+      posts.length = 0;
+      server.use(
+        http.get('/api/v1/bank-accounts', () => HttpResponse.json([{ id: 'bank-1', accountId: 'cash-1', bankName: 'Nabil Bank', accountNoMasked: '****9231', openingBalance: '0.00', isActive: true }])),
+        http.get('/api/v1/bank-accounts/:id/statements', () => HttpResponse.json([{ id: 'statement-1' }])),
+        http.get('/api/v1/accounts', () => HttpResponse.json([
+          { id: 'expense-rent', code: '5300', name: 'Rent Expense', type: 'EXPENSE', isActive: true },
+          { id: 'expense-other', code: '5900', name: 'Other Expenses', type: 'EXPENSE', isActive: true },
+        ])),
+        http.get('/api/v1/statements/statement-1/lines', () => HttpResponse.json({ id: 'statement-1', bankAccountId: 'bank-1', fileName: 's.csv', periodStart: '2025-08-20', periodEnd: '2025-08-20', openingBalance: '0.00', closingBalance: '0.00', lineCount: 2, lines: [line('line-1', 'OFFICE RENT FALGUN', rent), line('line-2', 'CURRENT ACCOUNT TRANSFER', null)] })),
+        http.get('/api/v1/journal-entries', () => HttpResponse.json([])),
+        http.get('/api/v1/reports/bank-reconciliation', () => HttpResponse.json({ bankBalance: '0.00', bookBalance: '0.00', difference: '0.00' })),
+        http.post('/api/v1/lines/:id/create-entry', async ({ request }) => { posts.push(await request.json()); return HttpResponse.json({ statementLine: { ...line('line-1', 'OFFICE RENT FALGUN', rent), status: 'matched' } }, { status: 201 }); }),
+      );
+      renderBanking();
+      return (await screen.findByText('OFFICE RENT FALGUN')).closest('article');
+    }
+
+    it('starts on the suggested account with a hint and posts it untouched', async () => {
+      const user = userEvent.setup();
+      const card = await renderWithLines();
+      expect(within(card).getByLabelText('Other account for OFFICE RENT FALGUN')).toHaveValue('expense-rent');
+      expect(within(card).getByText('Suggested by rule: 5300 - Rent Expense')).toBeInTheDocument();
+      await user.click(within(card).getByRole('button', { name: 'Create entry' }));
+      await vi.waitFor(() => expect(posts).toEqual([{ accountId: 'expense-rent', narration: 'OFFICE RENT FALGUN' }]));
+    });
+
+    it('lets the user override the suggestion', async () => {
+      const user = userEvent.setup();
+      const card = await renderWithLines();
+      await user.selectOptions(within(card).getByLabelText('Other account for OFFICE RENT FALGUN'), 'expense-other');
+      expect(within(card).queryByText(/Suggested by rule/)).not.toBeInTheDocument();
+      await user.click(within(card).getByRole('button', { name: 'Create entry' }));
+      await vi.waitFor(() => expect(posts[0].accountId).toBe('expense-other'));
+    });
+
+    it('stays cleared after choosing Select account', async () => {
+      const user = userEvent.setup();
+      const card = await renderWithLines();
+      await user.selectOptions(within(card).getByLabelText('Other account for OFFICE RENT FALGUN'), '');
+      expect(within(card).getByLabelText('Other account for OFFICE RENT FALGUN')).toHaveValue('');
+      expect(within(card).queryByText(/Suggested by rule/)).not.toBeInTheDocument();
+      expect(within(card).getByRole('button', { name: 'Create entry' })).toBeDisabled();
+    });
+
+    it('shows no hint and no selection when there is no suggestion', async () => {
+      await renderWithLines();
+      const plain = (await screen.findByText('CURRENT ACCOUNT TRANSFER')).closest('article');
+      expect(within(plain).getByLabelText('Other account for CURRENT ACCOUNT TRANSFER')).toHaveValue('');
+      expect(within(plain).queryByText(/Suggested by rule/)).not.toBeInTheDocument();
+      expect(within(plain).getByRole('button', { name: 'Create entry' })).toBeDisabled();
+    });
   });
 });
